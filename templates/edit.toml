@@ -27,6 +27,12 @@ chapters = [
   ["00:00:00.000", "Einführung"],
 ]
 
+# Whole-cue replacements, keyed by the cue's start time in raw/NAME-raw.srt. Empty text removes the cue.
+# Use for garbled phrases and for cues at a cut that contain words which were cut.
+subtitle_edits = [
+  # ["00:01:38.720", "corrected text of this cue"],
+]
+
 # Tables come last: in TOML, every key after a [table] or [[table]] header belongs to that table.
 
 [transcribe]

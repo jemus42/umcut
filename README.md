@@ -32,6 +32,7 @@ One TOML file per recording holds every edit decision, and `recording.py` applie
 5. Fill in the config: kept `segments` (times from LosslessCut, without exporting there), `masks` for participant tiles, `chapters`, and `subtitle_fixes` for misheard terms.
 6. `just preview NAME` renders 6 s either side of each cut and a still of each banner to `preview/`. Listen to each cut and adjust times until the joins sound clean.
 7. `just all NAME` encodes and then checks the output.
+8. Proofread the subtitles. Fix misheard words with `subtitle_fixes` (regexes) and whole cues with `subtitle_edits`, then `just subtitles NAME` swaps the subtitle track in the encoded videos in seconds, without re-encoding.
 
 ## Output
 
@@ -42,6 +43,8 @@ For each recording, `output/` gets:
 - `NAME-chapters.vtt`: chapters for web players
 
 `just check NAME` verifies durations, resolutions, tracks and chapter counts, and exits non-zero on any mismatch.
+
+Experimental edits get their own file names, so they never overwrite a known-good result: `just encode NAME --variant nofillers` writes `output/NAME-nofillers-1080p.mp4` and so on, and `just check NAME --variant nofillers` checks them.
 
 ## How it works
 

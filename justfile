@@ -22,16 +22,20 @@ survey name:
     mkdir -p survey && {{recording}} survey {{name}} | tee survey/$(basename {{name}} .toml)-slides.tsv
 
 # Clips 6 s around each cut and banner stills in preview/
-preview name:
-    {{recording}} preview {{name}}
+preview name *flags:
+    {{recording}} preview {{name}} {{flags}}
 
 # Final 1080p/720p videos with subtitles and chapters in output/ (~20-40 min)
 encode name *flags:
     {{recording}} encode {{name}} {{flags}}
 
 # Verify the files in output/ against the config
-check name:
-    {{recording}} check {{name}}
+check name *flags:
+    {{recording}} check {{name}} {{flags}}
 
 # Encode, then check
 all name: (encode name) (check name)
+
+# After changing subtitle_fixes or subtitle_edits: replace subtitles in output/ without re-encoding (seconds)
+subtitles name *flags:
+    {{recording}} subtitles {{name}} {{flags}}

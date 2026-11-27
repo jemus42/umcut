@@ -13,6 +13,7 @@ results go to output/, and working files to preview/ and survey/.
   survey      Slide titles at each slide change (for chapters) and a mosaic of the Zoom panel (for masks).
   preview     Short clips around each cut and a still per banner, in ./preview/.
   encode      output/NAME-1080p.mp4 and -720p.mp4, plus NAME.srt, NAME.vtt, NAME-chapters.vtt.
+  subtitles   After changing subtitle fixes or edits: rewrite the subtitles in place, without re-encoding.
   check       Verify the encoded files against the config.
 """
 
@@ -105,19 +106,28 @@ class Config:
     banners: list[dict]
     chapters: list[tuple[float, str]]
     subtitle_fixes: list[tuple[re.Pattern, str]]
+    subtitle_edits: dict[float, str] = field(default_factory=dict)
     transcribe: dict = field(default_factory=dict)
     survey: dict = field(default_factory=dict)
+    variant: str = (
+        ""  # suffix that keeps experimental output apart from the known-good files
+    )
 
     @property
     def dir(self) -> Path:
         return ROOT
 
     @property
+    def label(self) -> str:
+        return f"{self.name}-{self.variant}" if self.variant else self.name
+
+    @property
     def out(self) -> Path:
-        return ROOT / "output" / self.name
+        return ROOT / "output" / self.label
 
 
 KNOWN_KEYS = {
+    "subtitle_edits",
     "language",
     "segments",
     "masks",
@@ -213,6 +223,9 @@ def load_config(path: Path) -> Config:
             (time(t, "chapter start"), title) for t, title in cfg.get("chapters", [])
         ],
         subtitle_fixes=fixes,
+        subtitle_edits={
+            time(t, "subtitle edit"): text for t, text in cfg.get("subtitle_edits", [])
+        },
         transcribe=cfg.get("transcribe", {}),
         survey=cfg.get("survey", {}),
     )
@@ -233,23 +246,46 @@ def read_srt(path: Path, fixes):
         yield start, end, text
 
 
+# Subtitle tracks use a millisecond timescale (-time_base:s 1/1000): with ffmpeg's default,
+# the QuickTime chapter track overflows and players such as QuickTime show no chapters.
+MIN_CUE = 0.6  # seconds; shorter leftovers at a cut mostly show words that were cut
+
+
 def edited_cues(cfg: Config):
+    """Raw cues with fixes and edits applied, mapped onto the edited timeline."""
     tl = cfg.timeline
+    raw = list(read_srt(Path(f"{cfg.raw}.srt"), cfg.subtitle_fixes))
+    edits = dict(cfg.subtitle_edits)
+    for i, (rs, re_, _) in enumerate(raw):
+        match = next((t for t in edits if abs(t - rs) < 0.05), None)
+        if match is not None:
+            raw[i] = (rs, re_, edits.pop(match))
+    if edits:
+        raise ConfigError(
+            f"{cfg.path}: no cue starts at {', '.join(stamp(t) for t in edits)} (subtitle_edits). "
+            f"Use the cue start time from {cfg.raw.name}.srt."
+        )
     cues = [
         (s, e, text)
-        for rs, re_, text in read_srt(Path(f"{cfg.raw}.srt"), cfg.subtitle_fixes)
+        for rs, re_, text in raw
+        if text
         for s, e in tl.clip(rs, re_)
-        if e - s >= 0.3
+        if e - s >= MIN_CUE
+        or e - s >= re_ - rs - 1e-6  # whole cues stay, however short
     ]
+    cues.sort()
+    # MP4 subtitle tracks cannot show overlapping cues, so notes join the speech cues they overlap.
     for b in cfg.banners:
-        if "subtitle_from" in b:
-            note = f"[{b['title']}: {b['text']}]"
-            cues += [
-                (s, e, note)
-                for s, e in tl.clip(
-                    seconds(b["subtitle_from"]), seconds(b["subtitle_to"])
-                )
-            ]
+        if "subtitle_from" not in b:
+            continue
+        note = f"[{b['title']}: {b['text']}]"
+        for ns, ne in tl.clip(seconds(b["subtitle_from"]), seconds(b["subtitle_to"])):
+            hits = [i for i, (s, e, _) in enumerate(cues) if s < ne and e > ns]
+            for i in hits:
+                s, e, text = cues[i]
+                cues[i] = (s, e, f"{note}\n{text}")
+            if not hits:
+                cues.append((ns, ne, note))
     return sorted(cues)
 
 
@@ -501,12 +537,12 @@ def cmd_preview(cfg: Config, args) -> int:
             rc |= run(["ffmpeg", "-hide_banner", "-v", "error", "-y", *seek(inputs, end - 40),
                        "-filter_complex", video_filter(cfg, around, ["720"]),
                        "-map", "[vid720]", "-map", "[aud720]", "-c:v", "libx264", "-preset", "veryfast",
-                       "-c:a", "aac", str(out / f"{cfg.name}-cut{i}.mp4")], args.dry_run)  # fmt: skip
+                       "-c:a", "aac", str(out / f"{cfg.label}-cut{i}.mp4")], args.dry_run)  # fmt: skip
         for i, b in enumerate(cfg.banners, start=1):
             at = seconds(b["to"]) - 1
             rc |= run(["ffmpeg", "-hide_banner", "-v", "error", "-y", *seek(inputs, at - 40),
                        "-filter_complex", video_filter(cfg, [(at, at + 0.5)], ["1080"], audio=False),
-                       "-map", "[vid1080]", "-frames:v", "1", str(out / f"{cfg.name}-banner{i}.png")],
+                       "-map", "[vid1080]", "-frames:v", "1", str(out / f"{cfg.label}-banner{i}.png")],
                       args.dry_run)  # fmt: skip
     print(f"previews in {out}", file=sys.stderr)
     return rc
@@ -527,7 +563,7 @@ def cmd_encode(cfg: Config, args) -> int:
     if not args.dry_run:
         write_subtitles(cues, srt, Path(f"{cfg.out}.vtt"))
     print(
-        f"encoding {cfg.name}: {stamp(cfg.timeline.duration)} from {len(cfg.timeline.segments)} segments, "
+        f"encoding {cfg.label}: {stamp(cfg.timeline.duration)} from {len(cfg.timeline.segments)} segments, "
         f"{len(cues)} subtitle cues, {len(chapters)} chapters, {len(cfg.banners)} banners",
         file=sys.stderr,
     )
@@ -557,13 +593,45 @@ def cmd_encode(cfg: Config, args) -> int:
         for h, crf in RENDITIONS:
             cmd += [
                 "-map", f"[vid{h}]", "-map", f"[aud{h}]", "-map", f"{sub_in}:s",
-                "-map_chapters", str(chap_in), "-map_metadata", "-1",
+                "-map_chapters", str(chap_in),
                 "-c:v", "libx264", "-preset", "slow", "-crf", crf, "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", "-metadata:s:a:0", f"language={tag}",
-                "-c:s", "mov_text", "-metadata:s:s:0", f"language={tag}",
+                "-c:s", "mov_text", "-time_base:s", "1/1000", "-metadata:s:s:0", f"language={tag}",
                 "-movflags", "+faststart", f"{cfg.out}-{h}p.mp4",
             ]  # fmt: skip
         return run(cmd, args.dry_run)
+
+
+def cmd_subtitles(cfg: Config, args) -> int:
+    """Rewrite NAME.srt/.vtt and replace the subtitle track in the encoded videos, without re-encoding."""
+    videos = [Path(f"{cfg.out}-{h}p.mp4") for h, _ in RENDITIONS]
+    missing = [v.name for v in videos if not v.exists()]
+    if missing:
+        print(f"{', '.join(missing)} not found. Run `encode` first.", file=sys.stderr)
+        return 1
+    cues = edited_cues(cfg)
+    srt = Path(f"{cfg.out}.srt")
+    if not args.dry_run:
+        write_subtitles(cues, srt, Path(f"{cfg.out}.vtt"))
+    print(
+        f"replacing subtitles in {len(videos)} videos with {len(cues)} cues",
+        file=sys.stderr,
+    )
+    tag = LANGUAGES[cfg.language][0]
+    chapters = Path(tempfile.mkdtemp()) / "chapters.txt"
+    write_chapters(edited_chapters(cfg), chapters, chapters.with_suffix(".vtt"))
+    for video in videos:
+        tmp = video.with_suffix(".tmp.mp4")
+        rc = run(["ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(video), "-i", str(srt), "-i", str(chapters),
+                  "-map", "0:v", "-map", "0:a", "-map", "1:s", "-map_chapters", "2",
+                  "-c:v", "copy", "-c:a", "copy", "-metadata:s:a:0", f"language={tag}", "-c:s", "mov_text", "-time_base:s", "1/1000", "-metadata:s:s:0", f"language={tag}",
+                  "-movflags", "+faststart", str(tmp)], args.dry_run)  # fmt: skip
+        if rc:
+            tmp.unlink(missing_ok=True)
+            return rc
+        if not args.dry_run:
+            tmp.replace(video)
+    return 0
 
 
 def cmd_check(cfg: Config, args) -> int:
@@ -642,6 +710,10 @@ def main() -> int:
         ),
         "preview": (cmd_preview, "short clips around each cut and banner stills"),
         "encode": (cmd_encode, "final videos, subtitles and chapters"),
+        "subtitles": (
+            cmd_subtitles,
+            "redo subtitles in encoded videos after fixing them, without re-encoding",
+        ),
         "check": (cmd_check, "verify encoded files against the config"),
     }
     for name, (_, help_) in commands.items():
@@ -661,13 +733,32 @@ def main() -> int:
             sp.add_argument(
                 "--force", action="store_true", help="replace an existing RAW.srt"
             )
+        if name in ("preview", "encode", "subtitles", "check"):
+            sp.add_argument(
+                "--variant",
+                default="",
+                metavar="SUFFIX",
+                help="name outputs NAME-SUFFIX* instead of NAME*, e.g. for experimental edits",
+            )
     args = p.parse_args()
+    variant = getattr(args, "variant", "")
+    if variant and not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", variant):
+        print(
+            f"Variant '{variant}' must be lowercase letters, digits and dashes, e.g. nofillers.",
+            file=sys.stderr,
+        )
+        return 2
     try:
         cfg = load_config(args.config)
     except ConfigError as e:
         print(e, file=sys.stderr)
         return 2
-    return commands[args.command][0](cfg, args)
+    cfg.variant = variant
+    try:
+        return commands[args.command][0](cfg, args)
+    except ConfigError as e:
+        print(e, file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
