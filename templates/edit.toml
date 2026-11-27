@@ -1,0 +1,44 @@
+# Edit decisions for one recording. All times are positions in the raw recording (HH:MM:SS.mmm).
+# Raw files: raw/NAME-raw.{mp4,m4a}, where NAME is this file's name without .toml.
+
+language = "de" # de or en: Whisper language, track tags, OCR language
+
+# Applied to the Whisper transcript on every encode (regex, replacement). The raw .srt stays untouched.
+subtitle_fixes = [
+  ['\bBIPs?\b', "BIPS"],
+  ['\bGitlab\b', "GitLab"],
+]
+
+# Kept stretches, in order. Gaps between them are cut. Find times in LosslessCut, but do not export there.
+segments = [
+  ["00:00:00.000", "00:00:10.000"],
+]
+
+# Boxes painted over the Zoom panel, e.g. participant tiles. Without from/to a box covers the whole video.
+# `just survey NAME` writes panel mosaics to survey/ to find out what needs covering.
+masks = [
+  # { x = 2112, y = 0, w = 224, h = 380 },
+  # { x = 2336, y = 0, w = 224, h = 126, from = "01:06:47.000", to = "01:07:21.000" },
+]
+
+# Chapter starts. A start inside a cut moves to the next kept stretch.
+# `just survey NAME` lists slide titles with their times.
+chapters = [
+  ["00:00:00.000", "Einführung"],
+]
+
+# Tables come last: in TOML, every key after a [table] or [[table]] header belongs to that table.
+
+[transcribe]
+prompt = "" # domain terms and spellings Whisper should prefer
+
+# Optional overlay, e.g. to correct something said on stage. Repeat the block for more banners.
+# [[banners]]
+# from = "00:10:00.000"
+# to = "00:10:30.000"
+# x = 200
+# y = 1080
+# title = "Korrektur"
+# text = "..."
+# subtitle_from = "00:10:05.000" # optional: same text as a subtitle cue in this window
+# subtitle_to = "00:10:12.000"

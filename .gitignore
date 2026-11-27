@@ -1,0 +1,16 @@
+output/
+preview/
+survey/
+*.wav
+.DS_Store
+__pycache__/
+.ruff_cache/
+
+# Recording-specific: raw media and transcripts, edit configs, working notes.
+# The repo holds only the generic pipeline; keep these local or in a separate repository.
+raw/*
+!raw/.gitkeep
+edits/*
+!edits/.gitkeep
+TODO.md
+notes.md
