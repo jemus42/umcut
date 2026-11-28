@@ -38,6 +38,15 @@ subtitle_edits = [
 [transcribe]
 prompt = "" # domain terms and spellings Whisper should prefer
 
+# Remove fillers (äh, ähm, um, uh) and shorten pauses. Needs `just words NAME`, then `just cleanup NAME`.
+# Pauses are only shortened where the screen does not change (the Zoom panel is ignored).
+# Delete this table, or encode with --no-cleanup, to keep the recording as spoken.
+[cleanup]
+fillers = true
+max_pause = 2.0 # seconds; longer pauses are shortened ...
+pause_to = 1.0 # ... to this
+keep = [] # raw times of cuts to leave out, e.g. ["00:12:03.400"]
+
 # Optional overlay, e.g. to correct something said on stage. Repeat the block for more banners.
 # [[banners]]
 # from = "00:10:00.000"

@@ -16,6 +16,7 @@ Read `README.md` first for the layout and the workflow.
 - Masks: `survey/NAME-panel-NN.png` shows the Zoom panel at every keyframe (~30 s apart). Look for camera images other than the presenter's, then sample those stretches second by second to find exact start and end times. A brief camera between two keyframes can be missed.
 - Chapters: `survey/NAME-slides.tsv` lists OCR'd slide titles. Section slides are often shown only briefly and can be missing, so compare against the deck source if it is available.
 - Banner positions are in raw video pixels (2560×1440 for the current Zoom exports). Check them with the banner still from `just preview`.
+- Cleanup: `survey/NAME-cleanup.tsv` lists every filler and pause cut with its raw times. Check by listening to `just preview NAME --excerpt FROM,TO`, not by reading the list. To spare one cut, add a raw time inside it to `keep` under `[cleanup]`. A second CrisperWhisper pass over the cut audio is a cheap objective check: it should find few fillers and no lost words.
 - Proofreading: read the edited `output/NAME.srt` and propose only clear mishearings (terms, product and project names, garbled words). Keep spoken grammar and fillers, and do not guess people's names, list them for the user instead.
 
 ## Code

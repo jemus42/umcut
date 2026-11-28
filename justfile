@@ -1,5 +1,5 @@
 # Workshop recording pipeline. Recipes take a recording NAME, i.e. edits/NAME.toml and raw/NAME-raw.*.
-# Typical order: new -> transcribe -> survey -> (fill in the config) -> preview -> all.
+# Typical order: new -> transcribe -> words -> survey -> (fill in the config) -> cleanup -> preview -> all.
 
 recording := "uv run recording.py"
 
@@ -16,6 +16,14 @@ new name:
 # Whisper transcript of the raw audio (once per recording, ~6 min per 90 min of audio)
 transcribe name *flags:
     {{recording}} transcribe {{name}} {{flags}}
+
+# Verbatim word timestamps with CrisperWhisper, incl. fillers (once per recording, ~45 min per 90 min on Apple Silicon)
+words name *flags:
+    uv run crisper.py {{name}} {{flags}}
+
+# Filler and pause cuts for [cleanup] in the config, to survey/NAME-cleanup.tsv (first run also measures screen motion, ~12 min)
+cleanup name *flags:
+    {{recording}} cleanup {{name}} {{flags}}
 
 # Slide titles at each slide change (to survey/NAME-slides.tsv) and Zoom panel mosaics in survey/
 survey name:
