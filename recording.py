@@ -159,6 +159,18 @@ class Config:
     def out(self) -> Path:
         return ROOT / "output" / self.label
 
+    @property
+    def poster(self) -> Path | None:
+        """Optional still shown before playback, e.g. the deck's title slide."""
+        return next(
+            (
+                p
+                for e in ("png", "jpg")
+                if (p := ROOT / "raw" / f"{self.name}-poster.{e}").exists()
+            ),
+            None,
+        )
+
 
 KNOWN_KEYS = {
     "subtitle_edits",
@@ -817,6 +829,26 @@ def edited_audio(cfg: Config, segments, wav: Path, dry_run: bool = False) -> lis
     return ["-i", str(wav)]
 
 
+def poster_input(cfg: Config, dry_run: bool) -> list[str]:
+    """Write NAME-poster.jpg next to the videos, for a web player's `poster`, and return it as
+    an ffmpeg input. Empty without raw/NAME-poster.{png,jpg}."""
+    if not cfg.poster:
+        return []
+    jpg = Path(f"{cfg.out}-poster.jpg")
+    if not dry_run:
+        img = Image.open(cfg.poster).convert("RGBA")
+        img.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
+        flat = Image.new("RGB", img.size, "white")
+        flat.paste(img, mask=img)
+        flat.save(jpg, quality=90)
+    return ["-i", str(jpg)]
+
+
+def poster_output(index: int) -> list[str]:
+    """Embed input `index` as cover art: the second video stream, marked as attached picture."""
+    return ["-map", f"{index}:v", "-c:v:1", "copy", "-disposition:v:1", "attached_pic"]
+
+
 def video_inputs(cfg: Config, tmp: Path) -> list[str]:
     inputs = ["-i", f"{cfg.raw}.mp4"]
     for i, b in enumerate(cfg.banners, start=1):
@@ -1012,6 +1044,7 @@ def cmd_encode(cfg: Config, args) -> int:
             "-i",
             str(tmp / "chapters.txt"),
             *edited_audio(cfg, cfg.edit.segments, tmp / "audio.wav", args.dry_run),
+            *poster_input(cfg, args.dry_run),
         ]
         sub_in, chap_in = len(cfg.banners) + 1, len(cfg.banners) + 2
         tag = LANGUAGES[cfg.language][0]
@@ -1028,16 +1061,18 @@ def cmd_encode(cfg: Config, args) -> int:
             cmd += [
                 "-map", f"[vid{h}]", "-map", f"[aud{h}]", "-map", f"{sub_in}:s",
                 "-map_chapters", str(chap_in),
-                "-c:v", "libx264", "-preset", "slow", "-crf", crf, "-pix_fmt", "yuv420p",
+                "-c:v:0", "libx264", "-preset", "slow", "-crf", crf, "-pix_fmt:v:0", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", "-metadata:s:a:0", f"language={tag}",
                 "-c:s", "mov_text", "-time_base:s", "1/1000", "-metadata:s:s:0", f"language={tag}",
+                *(poster_output(len(cfg.banners) + 4) if cfg.poster else []),
                 "-movflags", "+faststart", f"{cfg.out}-{h}p.mp4",
             ]  # fmt: skip
         return run(cmd, args.dry_run)
 
 
 def cmd_subtitles(cfg: Config, args) -> int:
-    """Rewrite NAME.srt/.vtt and replace the subtitle track in the encoded videos, without re-encoding."""
+    """Rewrite NAME.srt/.vtt and replace the subtitle track, chapters and poster in the encoded
+    videos, without re-encoding."""
     videos = [Path(f"{cfg.out}-{h}p.mp4") for h, _ in RENDITIONS]
     missing = [v.name for v in videos if not v.exists()]
     if missing:
@@ -1054,11 +1089,12 @@ def cmd_subtitles(cfg: Config, args) -> int:
     tag = LANGUAGES[cfg.language][0]
     chapters = Path(tempfile.mkdtemp()) / "chapters.txt"
     write_chapters(edited_chapters(cfg), chapters, chapters.with_suffix(".vtt"))
+    poster = poster_input(cfg, args.dry_run)
     for video in videos:
         tmp = video.with_suffix(".tmp.mp4")
         rc = run(["ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(video), "-i", str(srt), "-i", str(chapters),
-                  "-map", "0:v", "-map", "0:a", "-map", "1:s", "-map_chapters", "2",
-                  "-c:v", "copy", "-c:a", "copy", "-metadata:s:a:0", f"language={tag}", "-c:s", "mov_text", "-time_base:s", "1/1000", "-metadata:s:s:0", f"language={tag}",
+                  *poster, "-map", "0:V", "-map", "0:a", "-map", "1:s", "-map_chapters", "2",
+                  "-c:v", "copy", "-c:a", "copy", *(poster_output(3) if poster else []), "-metadata:s:a:0", f"language={tag}", "-c:s", "mov_text", "-time_base:s", "1/1000", "-metadata:s:s:0", f"language={tag}",
                   "-movflags", "+faststart", str(tmp)], args.dry_run)  # fmt: skip
         if rc:
             tmp.unlink(missing_ok=True)
@@ -1088,7 +1124,8 @@ def cmd_check(cfg: Config, args) -> int:
         probe = json.loads(subprocess.run(
             ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json", str(f)],
             capture_output=True, text=True, check=True).stdout)  # fmt: skip
-        streams = {s["codec_type"]: s for s in probe["streams"]}
+        pics = [s for s in probe["streams"] if s["disposition"].get("attached_pic")]
+        streams = {s["codec_type"]: s for s in probe["streams"] if s not in pics}
         duration = float(probe["format"]["duration"])
         report(
             abs(duration - want_duration) < 0.25,
@@ -1112,7 +1149,11 @@ def cmd_check(cfg: Config, args) -> int:
             f.name,
             f"{len(probe['chapters'])} chapters (expected {want_chapters})",
         )
-    for suffix in [".srt", ".vtt", "-chapters.vtt"]:
+        if cfg.poster:
+            report(bool(pics), f.name, "poster" if pics else "poster missing")
+    for suffix in [".srt", ".vtt", "-chapters.vtt"] + (
+        ["-poster.jpg"] if cfg.poster else []
+    ):
         f = Path(f"{cfg.out}{suffix}")
         report(
             f.exists() and f.stat().st_size > 0,

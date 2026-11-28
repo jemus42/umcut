@@ -18,6 +18,7 @@ One TOML file per recording holds every edit decision, and `recording.py` applie
 | `raw/NAME-raw.{mp4,m4a}` | Zoom export, renamed | no |
 | `raw/NAME-raw.srt` | Whisper transcript, never edited by hand | no |
 | `raw/NAME-raw.words.json` | CrisperWhisper word timestamps, including fillers | no |
+| `raw/NAME-poster.png` | Optional still shown before playback, e.g. the deck's title slide | no |
 | `edits/NAME.toml` | Edit decisions for one recording | no |
 | `output/` | Final videos, subtitles, chapters | no |
 | `preview/`, `survey/` | Working files for checking cuts, finding chapters and masks, and the cleanup cuts | no |
@@ -36,7 +37,7 @@ One TOML file per recording holds every edit decision, and `recording.py` applie
 7. `just cleanup NAME` finds fillers and long pauses and writes the cuts to `survey/NAME-cleanup.tsv`.
 8. `just preview NAME` renders 6 s either side of each cut and a still of each banner to `preview/`. Listen to each cut and adjust times until the joins sound clean. `--excerpt 00:05:00,00:10:00` also renders that stretch fully edited, to hear the cleanup.
 9. `just all NAME` encodes and then checks the output.
-10. Proofread the subtitles. Fix misheard words with `subtitle_fixes` (regexes) and whole cues with `subtitle_edits`, then `just subtitles NAME` swaps the subtitle track in the encoded videos in seconds, without re-encoding.
+10. Proofread the subtitles. Fix misheard words with `subtitle_fixes` (regexes) and whole cues with `subtitle_edits`, then `just subtitles NAME` swaps the subtitle track in the encoded videos in seconds, without re-encoding. It also attaches a poster added after the encode.
 
 ## Output
 
@@ -45,6 +46,7 @@ For each recording, `output/` gets:
 - `NAME-1080p.mp4` and `NAME-720p.mp4`: H.264 and AAC, with a subtitle track and chapter markers
 - `NAME.srt` and `NAME.vtt`: subtitles on the edited timeline, for web players
 - `NAME-chapters.vtt`: chapters for web players
+- `NAME-poster.jpg`, if `raw/NAME-poster.png` exists: for a web player's `poster` attribute. The same image is embedded in the MP4s as cover art, which Finder and most players show instead of the first frame.
 
 `just check NAME` verifies durations, resolutions, tracks and chapter counts, and exits non-zero on any mismatch.
 
