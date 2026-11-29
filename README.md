@@ -1,4 +1,4 @@
-# Screencast postprocessing
+# umcut
 
 Pipeline that turns raw Zoom recordings of workshops into trimmed, masked, subtitled and chaptered videos.
 One TOML file per recording holds every edit decision, and `recording.py` applies them with ffmpeg.
