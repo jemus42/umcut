@@ -915,7 +915,7 @@ def cmd_survey(cfg: Config, args) -> int:
     """Slide titles to stdout as TSV (raw time, title); Zoom panel mosaic to ./survey/."""
     if not shutil.which("tesseract"):
         print(
-            "tesseract not found. Install it with `brew install tesseract tesseract-lang`.",
+            "tesseract not found. See https://tesseract-ocr.github.io/tessdoc/Installation.html",
             file=sys.stderr,
         )
         return 1

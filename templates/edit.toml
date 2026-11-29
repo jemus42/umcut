@@ -9,7 +9,7 @@ subtitle_fixes = [
   ['\bGitlab\b', "GitLab"],
 ]
 
-# Kept stretches, in order. Gaps between them are cut. Find times in LosslessCut, but do not export there.
+# Kept stretches, in order. Gaps between them are cut. Refine the cut points with `just preview NAME`.
 segments = [
   ["00:00:00.000", "00:00:10.000"],
 ]

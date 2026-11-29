@@ -5,11 +5,14 @@ One TOML file per recording holds every edit decision, and `recording.py` applie
 
 ## Requirements
 
-- [ffmpeg](https://ffmpeg.org/), [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/), e.g. `brew install ffmpeg uv just`
-- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for transcription: `brew install whisper-cpp`, with the models `ggml-large-v3-turbo.bin` and `ggml-silero-v5.1.2.bin` in `~/.cache/whisper-cpp/` (download from the [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) and [whisper-vad](https://huggingface.co/ggml-org/whisper-vad) model repositories)
-- For removing fillers and pauses: a Mac with Apple Silicon, where `crisper.py` runs [CrisperWhisper](https://github.com/nyrahealth/CrisperWhisper) on the GPU. Its weights are licensed for non-commercial research use only.
-- [Tesseract](https://github.com/tesseract-ocr/tesseract) with German language data for `survey`: `brew install tesseract tesseract-lang`
-- Fira Sans in `~/Library/Fonts/` for correction banners
+[uv](https://docs.astral.sh/uv/) installs the Python dependencies of `recording.py` and `crisper.py` on first run.
+The rest has to be installed separately:
+
+- [ffmpeg](https://ffmpeg.org/download.html) and [just](https://github.com/casey/just#installation)
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for `transcribe`, which calls `whisper-cli` and expects the models `ggml-large-v3-turbo.bin` and `ggml-silero-v5.1.2.bin` in `~/.cache/whisper-cpp/` (from the [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) and [whisper-vad](https://huggingface.co/ggml-org/whisper-vad) model repositories)
+- [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) with language data for German (`deu`) or English (`eng`), for `survey`
+- For `words` and the filler and pause removal built on it: a Mac with Apple Silicon, since `crisper.py` runs [CrisperWhisper](https://github.com/nyrahealth/CrisperWhisper) on the GPU through MPS. Its weights are licensed for non-commercial research use only.
+- [Fira Sans](https://github.com/bBoxType/FiraSans) (`FiraSans-Regular.otf` and `FiraSans-SemiBold.otf`) in `~/Library/Fonts/`, for correction banners
 
 ## Layout
 
@@ -33,7 +36,7 @@ One TOML file per recording holds every edit decision, and `recording.py` applie
 3. `just transcribe NAME` writes `raw/NAME-raw.srt` (about 6 minutes per 90 minutes of audio on an M1 Pro).
 4. `just words NAME` writes `raw/NAME-raw.words.json`, a verbatim transcript with fillers marked (about 45 minutes per 90 minutes of audio). It can run while you work on the next steps, and resumes if interrupted.
 5. `just survey NAME` lists slide titles with their times in `survey/NAME-slides.tsv` and writes mosaics of the Zoom panel, one tile per keyframe, to `survey/`.
-6. Fill in the config: kept `segments` (times from LosslessCut, without exporting there), `masks` for participant tiles, `chapters`, and `subtitle_fixes` for misheard terms.
+6. Fill in the config: kept `segments` (times from any player that shows the position, e.g. VLC), `masks` for participant tiles, `chapters`, and `subtitle_fixes` for misheard terms.
 7. `just cleanup NAME` finds fillers and long pauses and writes the cuts to `survey/NAME-cleanup.tsv`.
 8. `just preview NAME` renders 6 s either side of each cut and a still of each banner to `preview/`. Listen to each cut and adjust times until the joins sound clean. `--excerpt 00:05:00,00:10:00` also renders that stretch fully edited, to hear the cleanup.
 9. `just all NAME` encodes and then checks the output.
@@ -63,4 +66,4 @@ Fillers come from CrisperWhisper, which marks them but places them only roughly,
 A pause longer than `max_pause` is shortened to `pause_to`, but only where the screen, minus the Zoom panel, does not change, so viewers never miss a click.
 All cleanup cuts land on the video frame grid, which keeps audio and video in sync across hundreds of cuts.
 Subtitle cues are shortened rather than split at these cuts, and filler words are removed from their text.
-Frame-accurate cuts need a re-encode anyway, which is why LosslessCut is only used to find the times: Zoom writes a keyframe only every ~30 s.
+Zoom writes a keyframe only every ~30 s, so frame-accurate cuts need a re-encode.
