@@ -8,7 +8,8 @@
 Writes raw/NAME-raw.words.json: [{"start", "end", "word"}, ...] in raw seconds, fillers as [UM]/[UH].
 The audio is transcribed in ~5 minute chunks split at quiet points. Finished chunks are kept in
 survey/NAME-words/, so an interrupted run resumes where it stopped.
-Runs at about half real time on Apple Silicon (MPS).
+Runs on a CUDA GPU or Apple Silicon (MPS) if there is one, else on the CPU, which is much slower.
+About half real time on an M1 Pro.
 
 The CrisperWhisper weights are under a non-commercial research license (Nyra Health).
 """
@@ -44,6 +45,21 @@ def quiet_boundaries(audio: np.ndarray) -> list[float]:
     return [*cuts, total]
 
 
+def pick_device(requested: str) -> tuple[str, str]:
+    """(device, compute_type): the first of CUDA, MPS and CPU that is available, unless one is requested."""
+    import torch
+
+    if requested == "auto":
+        if torch.cuda.is_available():
+            requested = "cuda"
+        elif torch.backends.mps.is_available():
+            requested = "mps"
+        else:
+            requested = "cpu"
+    # float16 is slow or unsupported for many CPU ops
+    return requested, "float32" if requested == "cpu" else "float16"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -51,6 +67,12 @@ def main() -> int:
     ap.add_argument("name", help="recording NAME (edits/NAME.toml)")
     ap.add_argument(
         "--force", action="store_true", help="replace an existing words.json"
+    )
+    ap.add_argument(
+        "--device",
+        choices=["auto", "cuda", "mps", "cpu"],
+        default="auto",
+        help="where to run the model (default: auto, the first of cuda, mps, cpu)",
     )
     args = ap.parse_args()
 
@@ -79,9 +101,12 @@ def main() -> int:
     for k, (a, b) in enumerate(itertools.pairwise(bounds)):
         part = work / f"{k:03}-{a:.2f}.json"
         if not part.exists():
-            model = model or CrisperWhisperModel(
-                backend="transformers", device="mps", compute_type="float16"
-            )
+            if model is None:
+                device, compute_type = pick_device(args.device)
+                print(f"loading CrisperWhisper on {device}", file=sys.stderr)
+                model = CrisperWhisperModel(
+                    backend="transformers", device=device, compute_type=compute_type
+                )
             wav = work / "chunk.wav"
             subprocess.run(
                 ["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "-",

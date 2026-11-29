@@ -17,7 +17,7 @@ new name:
 transcribe name *flags:
     {{recording}} transcribe {{name}} {{flags}}
 
-# Verbatim word timestamps with CrisperWhisper, incl. fillers (once per recording, ~45 min per 90 min on Apple Silicon)
+# Verbatim word timestamps with CrisperWhisper, incl. fillers (once per recording, ~45 min per 90 min on an M1 Pro, --device to override)
 words name *flags:
     uv run crisper.py {{name}} {{flags}}
 

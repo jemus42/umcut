@@ -19,9 +19,11 @@ results go to output/, and working files to preview/ and survey/.
 """
 
 import argparse
+import functools
 import itertools
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -36,10 +38,11 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
-FONTS = Path.home() / "Library/Fonts"
 WHISPER_MODELS = Path.home() / ".cache/whisper-cpp"
-BIPS_ORANGE = (250, 133, 55)
-BIPS_TEXT_GRAY = (66, 66, 66)
+BANNER_FILL = (254, 240, 230, 245)
+BANNER_ACCENT = (250, 133, 55)
+BANNER_TITLE = (196, 92, 20)
+BANNER_TEXT = (66, 66, 66)
 FADE = 0.02  # seconds of audio crossfade at each cut, against clicks and dips
 RENDITIONS = [("1080", "22"), ("720", "23")]  # height, x264 CRF
 LANGUAGES = {
@@ -129,6 +132,7 @@ class Config:
     timeline: Timeline
     masks: list[dict]
     banners: list[dict]
+    banner_font: str
     chapters: list[tuple[float, str]]
     subtitle_fixes: list[tuple[re.Pattern, str]]
     subtitle_edits: dict[float, str] = field(default_factory=dict)
@@ -178,6 +182,7 @@ KNOWN_KEYS = {
     "segments",
     "masks",
     "banners",
+    "banner_font",
     "chapters",
     "subtitle_fixes",
     "transcribe",
@@ -279,6 +284,7 @@ def load_config(path: Path) -> Config:
         timeline=Timeline(segments),
         masks=cfg.get("masks", []),
         banners=cfg.get("banners", []),
+        banner_font=cfg.get("banner_font", "Fira Sans"),
         chapters=[
             (time(t, "chapter start"), title) for t, title in cfg.get("chapters", [])
         ],
@@ -571,7 +577,7 @@ def screen_motion(cfg: Config, fps: float) -> np.ndarray:
     )
     with tempfile.TemporaryDirectory() as tmp:
         meta = Path(tmp) / "motion.txt"
-        subprocess.run(["ffmpeg", "-v", "error", "-hwaccel", "videotoolbox", "-i", f"{cfg.raw}.mp4", "-an",
+        subprocess.run(["ffmpeg", "-v", "error", "-hwaccel", "auto", "-i", f"{cfg.raw}.mp4", "-an",
                         "-vf", (f"drawbox=x={p['x']}:y={p['y']}:w={p['w']}:h={p['h']}:color=black:t=fill,"
                                 "scale=iw/2:-2,format=gray,tblend=all_mode=difference,signalstats,"
                                f"metadata=print:key=lavfi.signalstats.YMAX:file={meta}"),
@@ -729,20 +735,44 @@ def cmd_cleanup(cfg: Config, args) -> int:
 # Video -----------------------------------------------------------------------
 
 
-def render_banner(title: str, text: str, path: Path) -> None:
+@functools.cache  # one lookup and one warning per font, not per banner
+def banner_font(family: str, style: str, size: int) -> ImageFont.FreeTypeFont:
+    """Installed font by name, through fontconfig, as Pillow only takes file paths.
+    Warns and substitutes if `family` is not installed, so a missing font never stops an encode."""
+    if not shutil.which("fc-match"):
+        print(
+            "warning: fc-match (fontconfig) not found, banners use Pillow's default font.",
+            file=sys.stderr,
+        )
+        return ImageFont.load_default(size)
+    found = subprocess.run(
+        ["fc-match", "-f", "%{family}\n%{file}", f"{family}:style={style}"],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    names, _, file = found.partition("\n")
+    if family not in names.split(","):
+        print(
+            f"warning: font '{family} {style}' not installed, banners use {Path(file).name} instead. "
+            "Install it or set banner_font in the config.",
+            file=sys.stderr,
+        )
+    return ImageFont.truetype(file, size)
+
+
+def render_banner(title: str, text: str, path: Path, font: str) -> None:
     """Slide-style callout: tinted box, accent bar on the left, bold title above the text."""
-    bold = ImageFont.truetype(str(FONTS / "FiraSans-SemiBold.otf"), 54)
-    body = ImageFont.truetype(str(FONTS / "FiraSans-Regular.otf"), 54)
+    bold = banner_font(font, "SemiBold", 54)
+    body = banner_font(font, "Regular", 54)
     pad, bar, gap = 36, 14, 10
     tw = max(bold.getlength(title), body.getlength(text))
     th = bold.size + gap + body.size
     w, h = int(bar + 2 * pad + tw), int(2 * pad + th + 12)
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, w, h], fill=(254, 240, 230, 245))
-    d.rectangle([0, 0, bar, h], fill=BIPS_ORANGE)
-    d.text((bar + pad, pad), title, font=bold, fill=(196, 92, 20))
-    d.text((bar + pad, pad + bold.size + gap), text, font=body, fill=BIPS_TEXT_GRAY)
+    d.rectangle([0, 0, w, h], fill=BANNER_FILL)
+    d.rectangle([0, 0, bar, h], fill=BANNER_ACCENT)
+    d.text((bar + pad, pad), title, font=bold, fill=BANNER_TITLE)
+    d.text((bar + pad, pad + bold.size + gap), text, font=body, fill=BANNER_TEXT)
     img.save(path)
 
 
@@ -853,7 +883,7 @@ def video_inputs(cfg: Config, tmp: Path) -> list[str]:
     inputs = ["-i", f"{cfg.raw}.mp4"]
     for i, b in enumerate(cfg.banners, start=1):
         png = tmp / f"banner{i}.png"
-        render_banner(b["title"], b["text"], png)
+        render_banner(b["title"], b["text"], png, cfg.banner_font)
         inputs += ["-i", str(png)]
     return inputs
 
@@ -870,6 +900,12 @@ def cmd_transcribe(cfg: Config, args) -> int:
     srt = Path(f"{cfg.raw}.srt")
     if srt.exists() and not args.force:
         print(f"{srt.name} exists. Rerun with --force to replace it.", file=sys.stderr)
+        return 1
+    if not args.dry_run and not shutil.which("whisper-cli"):
+        print(
+            "whisper-cli not found. See https://github.com/ggml-org/whisper.cpp#quick-start",
+            file=sys.stderr,
+        )
         return 1
     audio = next(
         (
@@ -901,7 +937,7 @@ def cmd_transcribe(cfg: Config, args) -> int:
         wav = Path(tmp) / "audio16k.wav"
         steps = [
             ["ffmpeg", "-v", "error", "-y", "-i", str(audio), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
-            ["whisper-cli", "-m", str(model), "--vad", "-vm", str(vad), "-l", cfg.language, "-t", "8",
+            ["whisper-cli", "-m", str(model), "--vad", "-vm", str(vad), "-l", cfg.language, "-t", str(min(8, os.cpu_count() or 4)),
              "-ml", "84", "-sow", "--prompt", cfg.transcribe.get("prompt", ""),
              "-osrt", "-of", str(cfg.raw), str(wav)],
         ]  # fmt: skip

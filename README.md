@@ -5,14 +5,18 @@ One TOML file per recording holds every edit decision, and `recording.py` applie
 
 ## Requirements
 
+Runs on macOS and Linux.
 [uv](https://docs.astral.sh/uv/) installs the Python dependencies of `recording.py` and `crisper.py` on first run.
 The rest has to be installed separately:
 
 - [ffmpeg](https://ffmpeg.org/download.html) and [just](https://github.com/casey/just#installation)
-- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for `transcribe`, which calls `whisper-cli` and expects the models `ggml-large-v3-turbo.bin` and `ggml-silero-v5.1.2.bin` in `~/.cache/whisper-cpp/` (from the [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) and [whisper-vad](https://huggingface.co/ggml-org/whisper-vad) model repositories)
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for `transcribe`, which calls `whisper-cli` and expects the models `ggml-large-v3-turbo.bin` and `ggml-silero-v5.1.2.bin` in `~/.cache/whisper-cpp/` (from the [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) and [whisper-vad](https://huggingface.co/ggml-org/whisper-vad) model repositories). Other paths can be set with `model` and `vad_model` under `[transcribe]`.
 - [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) with language data for German (`deu`) or English (`eng`), for `survey`
-- For `words` and the filler and pause removal built on it: a Mac with Apple Silicon, since `crisper.py` runs [CrisperWhisper](https://github.com/nyrahealth/CrisperWhisper) on the GPU through MPS. Its weights are licensed for non-commercial research use only.
-- [Fira Sans](https://github.com/bBoxType/FiraSans) (`FiraSans-Regular.otf` and `FiraSans-SemiBold.otf`) in `~/Library/Fonts/`, for correction banners
+- For correction banners: [fontconfig](https://www.freedesktop.org/wiki/Software/fontconfig/) (`fc-match`, usually installed along with ffmpeg) and [Fira Sans](https://github.com/bBoxType/FiraSans) in SemiBold and Regular, or another family set with `banner_font`. A missing font is replaced by a similar one, with a warning.
+
+`just words` runs [CrisperWhisper](https://github.com/nyrahealth/CrisperWhisper) on a CUDA GPU or on Apple Silicon if there is one, and otherwise on the CPU, which is much slower.
+`--device` picks one explicitly.
+CrisperWhisper's weights are licensed for non-commercial research use only.
 
 ## Layout
 
@@ -27,7 +31,7 @@ The rest has to be installed separately:
 | `preview/`, `survey/` | Working files for checking cuts, finding chapters and masks, and the cleanup cuts | no |
 | `templates/edit.toml` | Starting point for a new recording | yes |
 
-`NAME` identifies a recording everywhere, e.g. `bipslab-training-t1-de`.
+`NAME` identifies a recording everywhere, e.g. `git-workshop-part1-de`.
 
 ## Adding a recording
 
@@ -67,3 +71,8 @@ A pause longer than `max_pause` is shortened to `pause_to`, but only where the s
 All cleanup cuts land on the video frame grid, which keeps audio and video in sync across hundreds of cuts.
 Subtitle cues are shortened rather than split at these cuts, and filler words are removed from their text.
 Zoom writes a keyframe only every ~30 s, so frame-accurate cuts need a re-encode.
+
+## License
+
+MIT, see `LICENSE`.
+This covers the code in this repository only. The CrisperWhisper weights that `crisper.py` downloads have their own non-commercial license.

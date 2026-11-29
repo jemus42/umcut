@@ -5,7 +5,7 @@ language = "de" # de or en: Whisper language, track tags, OCR language
 
 # Applied to the Whisper transcript on every encode (regex, replacement). The raw .srt stays untouched.
 subtitle_fixes = [
-  ['\bBIPs?\b', "BIPS"],
+  ['\bGit ?[Hh]ub\b', "GitHub"],
   ['\bGitlab\b', "GitLab"],
 ]
 
@@ -32,6 +32,9 @@ chapters = [
 subtitle_edits = [
   # ["00:01:38.720", "corrected text of this cue"],
 ]
+
+# Font family for [[banners]], with SemiBold and Regular styles. A missing font is substituted with a warning.
+# banner_font = "Fira Sans"
 
 # Tables come last: in TOML, every key after a [table] or [[table]] header belongs to that table.
 
